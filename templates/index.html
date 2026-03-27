@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animal Detection Live</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0d0d0d;
+            color: #e0e0e0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 24px 16px;
+        }
+
+        header {
+            width: 100%;
+            max-width: 1100px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        header .dot {
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            background: #22c55e;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50%       { opacity: 0.3; }
+        }
+
+        header h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: -0.5px; }
+        header span { font-size: 0.8rem; color: #666; margin-left: auto; }
+
+        .layout {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+            max-width: 1100px;
+            align-items: flex-start;
+        }
+
+        /* === Live Feed Panel === */
+        .feed-panel {
+            flex: 1 1 640px;
+        }
+
+        .panel-label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: #555;
+            margin-bottom: 8px;
+        }
+
+        .video-wrapper {
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #1f1f1f;
+            background: #111;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+        }
+
+        .video-wrapper img {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        /* === Detection Gallery Panel === */
+        .gallery-panel {
+            flex: 0 0 320px;
+        }
+
+        .gallery-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .badge {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            border-radius: 20px;
+            padding: 2px 10px;
+            font-size: 0.72rem;
+            color: #888;
+        }
+
+        .gallery-list {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            max-height: 75vh;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .gallery-list::-webkit-scrollbar { width: 8px; }
+        .gallery-list::-webkit-scrollbar-track { background: transparent; }
+        .gallery-list::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+
+        .gallery-card {
+            background: #111;
+            border: 1px solid #1f1f1f;
+            border-radius: 10px;
+            overflow: hidden;
+            transition: transform 0.15s ease, border-color 0.15s, box-shadow 0.15s ease;
+            box-shadow: 0 0 0 0 rgba(0,0,0,0);
+        }
+
+        .gallery-card:hover {
+            transform: translateY(-2px);
+            border-color: #2d7a2d;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.3);
+        }
+
+        .gallery-card img {
+            display: block;
+            width: 100%;
+            height: 160px;
+            object-fit: cover;
+            background: #111;
+        }
+
+        .gallery-card .meta {
+            padding: 8px 10px;
+            font-size: 0.72rem;
+            color: #777;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: #444;
+            font-size: 0.85rem;
+            line-height: 1.8;
+        }
+
+        .empty-state .icon { font-size: 2rem; margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="dot"></div>
+    <h1>Animal Detection Live</h1>
+    <span id="cam-source">Camera: {{ camera_status|default:'unknown' }}</span>
+</header>
+
+<div class="layout">
+
+    <!-- Live Feed -->
+    <div class="feed-panel">
+        <div class="panel-label">Live Camera Feed</div>
+        <div class="video-wrapper">
+            <img src="/video_feed" alt="Live animal detection feed" id="live-feed">
+        </div>
+    </div>
+
+    <!-- Detection Gallery -->
+    <div class="gallery-panel">
+        <div class="gallery-header">
+            <div class="panel-label" style="margin-bottom:0">Detected Animals</div>
+            <div class="badge" id="count-badge">0 saved</div>
+        </div>
+        <div class="gallery-list" id="gallery-list">
+            <div class="empty-state">
+                <div class="icon">🦁</div>
+                No detections yet.<br>Show an animal to the camera!
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function formatTime(filename) {
+        const ts = parseInt(filename.replace('animal_', '').replace('.jpg', ''));
+        if (isNaN(ts)) return filename;
+        return new Date(ts * 1000).toLocaleTimeString();
+    }
+
+    function refreshGallery() {
+        fetch('/detections_list')
+            .then(r => r.json())
+            .then(data => {
+                const list  = document.getElementById('gallery-list');
+                const badge = document.getElementById('count-badge');
+                const imgs  = data.images || [];
+
+                badge.textContent = imgs.length + ' saved';
+
+                if (imgs.length === 0) {
+                    list.innerHTML = `
+                        <div class="empty-state">
+                            <div class="icon">🦁</div>
+                            No detections yet.<br>Show an animal to the camera!
+                        </div>`;
+                    return;
+                }
+
+                list.innerHTML = imgs.map(f => `
+                    <div class="gallery-card">
+                        <img src="/detection_image/${f}" alt="${f}" loading="lazy">
+                        <div class="meta">📸 Captured at ${formatTime(f)}</div>
+                    </div>
+                `).join('');
+            })
+            .catch(() => {});
+    }
+
+    // Poll for new detections every 5 seconds
+    refreshGallery();
+    setInterval(refreshGallery, 5000);
+</script>
+</body>
+</html>
